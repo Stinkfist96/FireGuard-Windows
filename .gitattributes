@@ -1,0 +1,13 @@
+* text=auto
+*.bat text eol=crlf
+*.cs text eol=lf
+*.xaml text eol=lf
+*.csproj text eol=lf
+*.sln text eol=crlf
+*.md text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.exe binary
+*.sys binary
+*.ico binary
+*.png binary

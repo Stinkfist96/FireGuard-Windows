@@ -1,0 +1,30 @@
+# Visual Studio / .NET build outputs
+[Bb]in/Debug/
+[Bb]in/Release/
+[Oo]bj/
+**/[Bb]in/Debug/
+**/[Bb]in/Release/
+**/[Oo]bj/
+publish/
+publish_lite/
+dist/
+*.user
+*.suo
+*.pdb
+*.log
+*.zip
+*.cer
+*.pfx
+
+# Keep required static WireGuard & Mullvad split-tunnel driver binaries
+!bin/
+!bin/wg.exe
+!bin/wireguard.exe
+!bin/mullvad-split-tunnel.sys
+
+# IDE / OS metadata
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

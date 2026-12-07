@@ -1,0 +1,96 @@
+name: Build, Test & Release FireGuard Windows
+
+on:
+  push:
+    branches: [ main ]
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-test-release:
+    name: Build, Test & Package (win-x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore FireGuard.sln
+
+      - name: Build Solution (Release)
+        run: dotnet build FireGuard.sln -c Release --no-restore
+
+      - name: Run Unit Tests
+        run: dotnet test tests/FireGuard.Tests/FireGuard.Tests.csproj -c Release --no-build --verbosity normal
+
+      - name: Publish Single-File Lite Binary
+        run: |
+          dotnet publish FireGuard.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained false `
+            -p:PublishSingleFile=true `
+            -p:EnableCompressionInSingleFile=false `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -o dist/stage
+
+      - name: Package Clean Release Zip & SHA-256 Checksums
+        shell: pwsh
+        run: |
+          [xml]$csproj = Get-Content FireGuard.csproj
+          $ver = ($csproj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1).Trim()
+          if ($ver -match '^(\d+\.\d+)\.0$') { $pkgVer = $Matches[1] } else { $pkgVer = $ver }
+          $zipName = "FireGuard_Lite_$pkgVer.zip"
+
+          $pkgDir = "dist/package"
+          $relDir = "dist/release"
+          New-Item -ItemType Directory -Path $pkgDir, $relDir -Force | Out-Null
+
+          Copy-Item "dist/stage/FireGuard.exe" (Join-Path $pkgDir "FireGuard.exe") -Force
+          Copy-Item "installer/Setup_FireGuard.bat" (Join-Path $pkgDir "Setup_FireGuard.bat") -Force
+          Copy-Item "installer/PACKAGE_README.md" (Join-Path $pkgDir "README.md") -Force
+
+          $zipPath = Join-Path $relDir $zipName
+          Compress-Archive -Path "$pkgDir/*" -DestinationPath $zipPath -CompressionLevel Optimal -Force
+
+          $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $exeHash = (Get-FileHash (Join-Path $pkgDir "FireGuard.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
+          @(
+            "$zipHash  $zipName"
+            "$exeHash  FireGuard.exe"
+          ) | Set-Content -Path (Join-Path $relDir "SHA256SUMS.txt") -Encoding ASCII
+
+          Get-Content (Join-Path $relDir "SHA256SUMS.txt")
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FireGuard-Windows-Lite
+          path: |
+            dist/release/FireGuard_Lite_*.zip
+            dist/release/SHA256SUMS.txt
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/release/FireGuard_Lite_*.zip
+            dist/release/SHA256SUMS.txt
+          generate_release_notes: true

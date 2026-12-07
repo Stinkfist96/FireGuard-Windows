@@ -8,6 +8,12 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional tag to publish/update a GitHub Release (e.g. v2.1.0)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -20,6 +26,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET 8 SDK
         uses: actions/setup-dotnet@v4
@@ -86,10 +94,35 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      - name: Publish GitHub Release on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Resolve Release Tag
+        id: resolve_tag
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_FULL: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $tag = ""
+          if ($env:REF_FULL -like "refs/tags/v*") {
+            $tag = $env:REF_NAME
+          } elseif (-not [string]::IsNullOrWhiteSpace($env:INPUT_TAG)) {
+            $tag = $env:INPUT_TAG.Trim()
+          } else {
+            git fetch --tags --force 2>$null
+            $headTags = @(git tag --points-at HEAD --list 'v*' --sort=-v:refname 2>$null | Where-Object { $_ })
+            if ($headTags.Count -gt 0) {
+              $tag = $headTags[0].Trim()
+            }
+          }
+          Write-Host "Resolved release tag: '$tag'"
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request' && steps.resolve_tag.outputs.tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.resolve_tag.outputs.tag }}
           files: |
             dist/release/FireGuard_Lite_*.zip
             dist/release/SHA256SUMS.txt
